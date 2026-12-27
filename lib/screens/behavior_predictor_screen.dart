@@ -26,7 +26,9 @@ class _BehaviorPredictorScreenState extends State<BehaviorPredictorScreen> {
 
   bool _isConnected = false;
   bool _isLoadingMetrics = false;
+  bool _isWakingUp = false;
   bool _isPredicting = false;
+  String? _statusMessage;
   String? _errorMessage;
   MlMetricsSummary? _metrics;
   MlPredictionResult? _prediction;
@@ -71,16 +73,30 @@ class _BehaviorPredictorScreenState extends State<BehaviorPredictorScreen> {
     if (!mounted) return;
     setState(() {
       _isLoadingMetrics = true;
+      _isWakingUp = false;
+      _statusMessage = 'Connecting to ML service...';
       _errorMessage = null;
     });
 
+    void handleWakingUp(int attempt, int maxAttempts) {
+      if (!mounted) return;
+      setState(() {
+        _isWakingUp = true;
+        _statusMessage =
+            'Waking up ML service (attempt $attempt of $maxAttempts)... '
+            'Free Render services sleep after 15 minutes of inactivity and may take up to 60 seconds to start.';
+      });
+    }
+
     try {
-      final healthy = await _service.checkHealth();
+      final healthy = await _service.checkHealth(onWakingUp: handleWakingUp);
       if (!healthy) {
         if (mounted) {
           setState(() {
             _isConnected = false;
             _isLoadingMetrics = false;
+            _isWakingUp = false;
+            _statusMessage = null;
             _errorMessage =
                 'ML Service Unavailable at ${_service.baseUrl}. Local Cyber Device Lab and App Permissions remain active offline.';
           });
@@ -88,13 +104,15 @@ class _BehaviorPredictorScreenState extends State<BehaviorPredictorScreen> {
         return;
       }
 
-      final metrics = await _service.fetchMetrics();
+      final metrics = await _service.fetchMetrics(onWakingUp: handleWakingUp);
       if (mounted) {
         setState(() {
           _isConnected = true;
           _metrics = metrics;
           _selectedModel ??= metrics.primaryModel;
           _isLoadingMetrics = false;
+          _isWakingUp = false;
+          _statusMessage = null;
         });
       }
     } on MlApiFailure catch (e) {
@@ -102,6 +120,8 @@ class _BehaviorPredictorScreenState extends State<BehaviorPredictorScreen> {
         setState(() {
           _isConnected = false;
           _isLoadingMetrics = false;
+          _isWakingUp = false;
+          _statusMessage = null;
           _errorMessage = e.message;
         });
       }
@@ -112,6 +132,8 @@ class _BehaviorPredictorScreenState extends State<BehaviorPredictorScreen> {
     _service.setBaseUrl(_urlController.text);
     setState(() {
       _isPredicting = true;
+      _isWakingUp = false;
+      _statusMessage = null;
       _errorMessage = null;
     });
 
@@ -131,18 +153,30 @@ class _BehaviorPredictorScreenState extends State<BehaviorPredictorScreen> {
           'Privacy.Laws.Effective': _privacyLawsEffective ? 1 : 0,
         },
         model: _selectedModel,
+        onWakingUp: (attempt, maxAttempts) {
+          if (!mounted) return;
+          setState(() {
+            _isWakingUp = true;
+            _statusMessage =
+                'Waking up ML service (attempt $attempt of $maxAttempts)...';
+          });
+        },
       );
       if (mounted) {
         setState(() {
           _isConnected = true;
           _prediction = result;
           _isPredicting = false;
+          _isWakingUp = false;
+          _statusMessage = null;
         });
       }
     } on MlApiFailure catch (e) {
       if (mounted) {
         setState(() {
           _isPredicting = false;
+          _isWakingUp = false;
+          _statusMessage = null;
           _errorMessage = e.message;
         });
       }
@@ -222,13 +256,21 @@ class _BehaviorPredictorScreenState extends State<BehaviorPredictorScreen> {
                             StatusBadge(
                               label: _isConnected
                                   ? 'Connected'
-                                  : 'ML Service Unavailable',
+                                  : _isWakingUp
+                                      ? 'Waking Up...'
+                                      : _isLoadingMetrics
+                                          ? 'Connecting...'
+                                          : 'ML Service Unavailable',
                               color: _isConnected
                                   ? protected
-                                  : context.warningColor,
+                                  : (_isWakingUp || _isLoadingMetrics)
+                                      ? primary
+                                      : context.warningColor,
                               icon: _isConnected
                                   ? Icons.cloud_done_outlined
-                                  : Icons.cloud_off_outlined,
+                                  : (_isWakingUp || _isLoadingMetrics)
+                                      ? Icons.cloud_sync_outlined
+                                      : Icons.cloud_off_outlined,
                             ),
                           ],
                         ),
@@ -268,7 +310,62 @@ class _BehaviorPredictorScreenState extends State<BehaviorPredictorScreen> {
                   ),
                 ),
 
-                if (!_isConnected && !_isLoadingMetrics || _errorMessage != null) ...[
+                if (_isLoadingMetrics || _isWakingUp) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: primary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: primary.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _isWakingUp
+                                    ? 'Waking up ML service'
+                                    : 'Connecting to ML service',
+                                style: TextStyle(
+                                  color: context.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _statusMessage ??
+                                    'Checking Flask ML backend availability. Local Cyber Device Lab and App Permissions remain active offline.',
+                                style: TextStyle(
+                                  color: context.textSecondary,
+                                  fontSize: 12.5,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if ((!_isConnected && !_isLoadingMetrics && !_isWakingUp) ||
+                    _errorMessage != null) ...[
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(14),

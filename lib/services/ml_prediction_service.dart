@@ -316,7 +316,9 @@ class MlPredictionService {
   final bool _hasExplicitBaseUrl;
   String _baseUrl;
 
-  static const Duration _timeout = Duration(seconds: 15);
+  static const Duration _healthTimeout = Duration(seconds: 20);
+  static const Duration _requestTimeout = Duration(seconds: 35);
+  static const Duration _retryDelay = Duration(seconds: 3);
 
   String get baseUrl => _baseUrl;
 
@@ -360,75 +362,139 @@ class MlPredictionService {
     return trimmed;
   }
 
-  Future<bool> checkHealth() async {
-    try {
-      final response = await _client
-          .get(Uri.parse('$_baseUrl/health'))
-          .timeout(_timeout);
-      if (response.statusCode != 200) return false;
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
-      return body['models_ready'] == true;
-    } catch (_) {
-      return false;
+  static bool _isColdStartStatus(int statusCode) =>
+      statusCode == 502 || statusCode == 503 || statusCode == 504;
+
+  Future<bool> checkHealth({
+    void Function(int attempt, int maxAttempts)? onWakingUp,
+    int maxAttempts = 4,
+    Duration? retryDelay,
+  }) async {
+    final delay = retryDelay ?? _retryDelay;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        final response = await _client
+            .get(Uri.parse('$_baseUrl/health'))
+            .timeout(_healthTimeout);
+        if (response.statusCode == 200) {
+          final body = jsonDecode(response.body) as Map<String, dynamic>;
+          return body['models_ready'] == true;
+        }
+        if (!_isColdStartStatus(response.statusCode)) {
+          return false;
+        }
+      } catch (_) {
+        // Retry on timeout or transient cold-start connection error.
+      }
+      if (attempt < maxAttempts) {
+        onWakingUp?.call(attempt + 1, maxAttempts);
+        await Future<void>.delayed(delay);
+      }
     }
+    return false;
   }
 
-  Future<MlMetricsSummary> fetchMetrics() async {
-    try {
-      final response = await _client
-          .get(Uri.parse('$_baseUrl/metrics'))
-          .timeout(_timeout);
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200) {
-        throw MlApiFailure(
-          body['error'] as String? ??
-              'Failed to load model metrics (HTTP ${response.statusCode}).',
+  Future<MlMetricsSummary> fetchMetrics({
+    void Function(int attempt, int maxAttempts)? onWakingUp,
+    int maxAttempts = 2,
+    Duration? retryDelay,
+  }) async {
+    final delay = retryDelay ?? _retryDelay;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        final response = await _client
+            .get(Uri.parse('$_baseUrl/metrics'))
+            .timeout(_requestTimeout);
+        if (_isColdStartStatus(response.statusCode) && attempt < maxAttempts) {
+          onWakingUp?.call(attempt + 1, maxAttempts);
+          await Future<void>.delayed(delay);
+          continue;
+        }
+        final body = jsonDecode(response.body) as Map<String, dynamic>;
+        if (response.statusCode != 200) {
+          throw MlApiFailure(
+            body['error'] as String? ??
+                'Failed to load model metrics (HTTP ${response.statusCode}).',
+          );
+        }
+        return MlMetricsSummary.fromJson(body);
+      } on TimeoutException {
+        if (attempt < maxAttempts) {
+          onWakingUp?.call(attempt + 1, maxAttempts);
+          await Future<void>.delayed(delay);
+          continue;
+        }
+        throw const MlApiFailure(
+          'Connection timed out while fetching metrics from Flask backend.',
         );
+      } on MlApiFailure {
+        rethrow;
+      } catch (e) {
+        if (attempt < maxAttempts) {
+          onWakingUp?.call(attempt + 1, maxAttempts);
+          await Future<void>.delayed(delay);
+          continue;
+        }
+        throw MlApiFailure('Unable to reach ML backend at $_baseUrl ($e).');
       }
-      return MlMetricsSummary.fromJson(body);
-    } on TimeoutException {
-      throw const MlApiFailure(
-        'Connection timed out while fetching metrics from Flask backend.',
-      );
-    } on MlApiFailure {
-      rethrow;
-    } catch (e) {
-      throw MlApiFailure('Unable to reach ML backend at $_baseUrl ($e).');
     }
+    throw const MlApiFailure('Unable to load model metrics from ML backend.');
   }
 
   Future<MlPredictionResult> predict(
     Map<String, dynamic> features, {
     String? model,
+    void Function(int attempt, int maxAttempts)? onWakingUp,
+    int maxAttempts = 2,
+    Duration? retryDelay,
   }) async {
-    try {
-      final payload = <String, dynamic>{
-        ...features,
-        if (model != null && model.isNotEmpty) 'model': model,
-      };
-      final response = await _client
-          .post(
-            Uri.parse('$_baseUrl/predict'),
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode(payload),
-          )
-          .timeout(_timeout);
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200) {
-        throw MlApiFailure(
-          body['error'] as String? ??
-              'Prediction failed (HTTP ${response.statusCode}).',
+    final delay = retryDelay ?? _retryDelay;
+    final payload = <String, dynamic>{
+      ...features,
+      if (model != null && model.isNotEmpty) 'model': model,
+    };
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        final response = await _client
+            .post(
+              Uri.parse('$_baseUrl/predict'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode(payload),
+            )
+            .timeout(_requestTimeout);
+        if (_isColdStartStatus(response.statusCode) && attempt < maxAttempts) {
+          onWakingUp?.call(attempt + 1, maxAttempts);
+          await Future<void>.delayed(delay);
+          continue;
+        }
+        final body = jsonDecode(response.body) as Map<String, dynamic>;
+        if (response.statusCode != 200) {
+          throw MlApiFailure(
+            body['error'] as String? ??
+                'Prediction failed (HTTP ${response.statusCode}).',
+          );
+        }
+        return MlPredictionResult.fromJson(body);
+      } on TimeoutException {
+        if (attempt < maxAttempts) {
+          onWakingUp?.call(attempt + 1, maxAttempts);
+          await Future<void>.delayed(delay);
+          continue;
+        }
+        throw const MlApiFailure(
+          'Prediction request timed out. The ML service may still be waking up—please retry.',
         );
+      } on MlApiFailure {
+        rethrow;
+      } catch (e) {
+        if (attempt < maxAttempts) {
+          onWakingUp?.call(attempt + 1, maxAttempts);
+          await Future<void>.delayed(delay);
+          continue;
+        }
+        throw MlApiFailure('Unable to reach ML backend at $_baseUrl ($e).');
       }
-      return MlPredictionResult.fromJson(body);
-    } on TimeoutException {
-      throw const MlApiFailure(
-        'Prediction request timed out. Check Flask server connectivity.',
-      );
-    } on MlApiFailure {
-      rethrow;
-    } catch (e) {
-      throw MlApiFailure('Unable to reach ML backend at $_baseUrl ($e).');
     }
+    throw const MlApiFailure('Unable to complete prediction request.');
   }
 }
