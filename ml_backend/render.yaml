@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: privacy-ai-ml-backend
+    runtime: python
+    rootDir: ml_backend
+    plan: starter
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 2 --timeout 120 app:app
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11

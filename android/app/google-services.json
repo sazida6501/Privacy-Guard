@@ -1,0 +1,84 @@
+{
+  "project_info": {
+    "project_number": "886600782620",
+    "project_id": "privacy-guard-project",
+    "storage_bucket": "privacy-guard-project.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:886600782620:android:e4c2421cf52f361d9560d9",
+        "android_client_info": {
+          "package_name": "com.example.flutter_application_1"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "886600782620-53g0hfhhhtm8iir1duthse83bne71lll.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.flutter_application_1",
+            "certificate_hash": "83f59dbad9ea0a7e4b26efaf40d28a7a512b4d48"
+          }
+        },
+        {
+          "client_id": "886600782620-8soqvtu2m63ubera4r36mf0gs0bsnjd8.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBBE4DajGE2UOi8vA5ZFzOH54A4vVHewRI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "886600782620-8soqvtu2m63ubera4r36mf0gs0bsnjd8.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:886600782620:android:e87bdf40ab4c53cd9560d9",
+        "android_client_info": {
+          "package_name": "com.privacyguard.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "886600782620-kligr0g8nst59q57uanl369v5mlk8vpt.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.privacyguard.app",
+            "certificate_hash": "83f59dbad9ea0a7e4b26efaf40d28a7a512b4d48"
+          }
+        },
+        {
+          "client_id": "886600782620-8soqvtu2m63ubera4r36mf0gs0bsnjd8.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBBE4DajGE2UOi8vA5ZFzOH54A4vVHewRI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "886600782620-8soqvtu2m63ubera4r36mf0gs0bsnjd8.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
