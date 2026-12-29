@@ -307,9 +307,10 @@ class MlPredictionService {
         _baseUrl = _normalizeBaseUrl(baseUrl ?? defaultBaseUrl);
 
   static const String _storageKey = 'privacy_guard_ml_backend_url';
+  static const String _legacyDefaultUrl = 'http://10.0.2.2:5000';
   static const String defaultBaseUrl = String.fromEnvironment(
     'ML_BACKEND_URL',
-    defaultValue: 'http://10.0.2.2:5000',
+    defaultValue: 'https://privacy-guard-dybk.onrender.com',
   );
 
   final http.Client _client;
@@ -330,13 +331,22 @@ class MlPredictionService {
   }
 
   /// Loads a previously saved backend URL unless an explicit URL was injected.
+  /// Migrates the legacy emulator default URL to the current default URL while
+  /// preserving any genuinely custom URL entered by the user.
   Future<void> loadSavedBaseUrl() async {
     if (_hasExplicitBaseUrl) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_storageKey);
       if (saved != null && saved.trim().isNotEmpty) {
-        _baseUrl = _normalizeBaseUrl(saved);
+        final normalized = _normalizeBaseUrl(saved);
+        if (normalized == _legacyDefaultUrl &&
+            _normalizeBaseUrl(defaultBaseUrl) != _legacyDefaultUrl) {
+          _baseUrl = _normalizeBaseUrl(defaultBaseUrl);
+          await prefs.setString(_storageKey, _baseUrl);
+        } else {
+          _baseUrl = normalized;
+        }
       }
     } catch (_) {
       // Keep default URL if local preferences are unavailable.

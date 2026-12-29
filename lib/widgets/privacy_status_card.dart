@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../theme/app_theme.dart';
+import 'glass_card.dart';
 import 'status_badge.dart';
 
 /// Hero card on the dashboard displaying an animated circular Privacy Score
@@ -26,31 +27,11 @@ class PrivacyStatusCard extends StatelessWidget {
     final protected = context.protectedColor;
     final purple = context.purpleAccent;
 
-    return Container(
-      width: double.infinity,
+    return GlassCard(
+      borderRadius: 26,
+      blurSigma: 18,
+      borderColor: purple.withValues(alpha: 0.35),
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            context.surfaceHighlight,
-            context.surfaceElevated,
-            context.surfaceCard,
-          ],
-        ),
-        border: Border.all(
-          color: purple.withValues(alpha: 0.35),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: purple.withValues(alpha: context.isDark ? 0.12 : 0.07),
-            blurRadius: 28,
-            offset: const Offset(0, 12),
-          ),
-        ],
-      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isCompact = constraints.maxWidth < 340;

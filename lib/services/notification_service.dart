@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'privacy_scan_service.dart';
 
 /// Permission state for Android 13+ POST_NOTIFICATIONS.
@@ -58,6 +59,7 @@ class NotificationService {
 
   static final NotificationService instance = NotificationService();
 
+  static const String _askedPrefKey = 'privacy_guard_asked_notifications';
   final MethodChannel _channel;
   final Set<String> _notifiedSessionKeys = <String>{};
   final StreamController<NotificationTapAction> _tapController =
@@ -119,68 +121,97 @@ class NotificationService {
     }
   }
 
-  /// Explains why POST_NOTIFICATIONS is needed on Android 13+ before requesting.
+  /// Checks Android notification permission after login and requests
+  /// POST_NOTIFICATIONS on Android 13+ when not yet granted and not previously asked.
   Future<NotificationPermissionStatus> ensurePermissionWithRationale(
-    BuildContext context,
-  ) async {
+    BuildContext context, {
+    bool fromSettings = false,
+  }) async {
     final current = await getPermissionStatus();
+    debugPrint(
+      '[PrivacyGuard][Notifications] Status before request: ${current.name} (platformSupported=$_platformSupported, fromSettings=$fromSettings)',
+    );
     if (!_platformSupported ||
         current == NotificationPermissionStatus.granted) {
+      if (current == NotificationPermissionStatus.granted) {
+        debugPrint(
+          '[PrivacyGuard][Notifications] Android already has notification permission; skipping popup.',
+        );
+      }
       return current;
     }
-    if (_rationaleShownThisSession || !context.mounted) return current;
-    _rationaleShownThisSession = true;
 
-    if (current == NotificationPermissionStatus.permanentlyDenied) {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Enable Security Notifications'),
-          content: const Text(
-            'Notifications are permanently denied in Android Settings. Privacy Guard can still run scans, but real-time high-risk alerts and background scan summaries require enabling notifications.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Continue Without'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                openNotificationSettings();
-              },
-              child: const Text('Open Settings'),
-            ),
-          ],
-        ),
+    if (!fromSettings) {
+      if (_rationaleShownThisSession || !context.mounted) return current;
+      bool askedBefore = false;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        askedBefore = prefs.getBool(_askedPrefKey) ?? false;
+      } catch (_) {}
+      if (askedBefore) {
+        debugPrint(
+          '[PrivacyGuard][Notifications] Previously asked (${current.name}); respecting prior decision on login.',
+        );
+        return current;
+      }
+      _rationaleShownThisSession = true;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(_askedPrefKey, true);
+      } catch (_) {}
+    }
+
+    if (current == NotificationPermissionStatus.denied) {
+      final updated = await requestPermission();
+      debugPrint(
+        '[PrivacyGuard][Notifications] Status after runtime request: ${updated.name}',
       );
-      return current;
+      if (updated == NotificationPermissionStatus.permanentlyDenied &&
+          context.mounted) {
+        await _showOpenSettingsDialog(context);
+      }
+      return updated;
     }
 
-    final shouldRequest = await showDialog<bool>(
+    if (context.mounted) {
+      await _showOpenSettingsDialog(context);
+    }
+    return current;
+  }
+
+  Future<void> _showOpenSettingsDialog(BuildContext context) {
+    return showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Real-Time Security Alerts'),
+        title: const Text('Enable Security Notifications'),
         content: const Text(
-          'Privacy Guard uses Android notifications to alert you immediately when sequential scanning confirms a high- or medium-risk finding, and to show progress if a scan continues in the background.',
+          'Notifications are permanently denied in Android Settings. Privacy Guard can still run scans, but real-time high-risk alerts and background scan summaries require enabling notifications.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Not Now'),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Continue Without'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Allow Alerts'),
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              openNotificationSettings();
+            },
+            child: const Text('Open Settings'),
           ),
         ],
       ),
     );
+  }
 
-    if (shouldRequest == true) {
-      return requestPermission();
-    }
-    return current;
+  Future<bool> _canDeliverNotifications() async {
+    final status = await getPermissionStatus();
+    if (!_platformSupported) return true;
+    if (status == NotificationPermissionStatus.granted) return true;
+    debugPrint(
+      '[PrivacyGuard][Notifications] Blocked local notification delivery because status=${status.name}.',
+    );
+    return false;
   }
 
   Future<void> startForegroundScan({
@@ -188,6 +219,7 @@ class NotificationService {
     required String body,
     required int max,
   }) async {
+    if (!await _canDeliverNotifications()) return;
     try {
       await _channel.invokeMethod<bool>('startForegroundScan', {
         'title': title,
@@ -233,6 +265,7 @@ class NotificationService {
     final severityName = app.highestSeverity.name;
     final key = 'app:$severityName:${app.packageName}';
     if (!_notifiedSessionKeys.add(key)) return false;
+    if (!await _canDeliverNotifications()) return false;
 
     try {
       await _channel.invokeMethod<bool>('showRiskNotification', {
@@ -258,6 +291,7 @@ class NotificationService {
     if (findingCount <= 0) return false;
     final key = 'file:${severity.name}:$fileName';
     if (!_notifiedSessionKeys.add(key)) return false;
+    if (!await _canDeliverNotifications()) return false;
 
     try {
       await _channel.invokeMethod<bool>('showFileAlertNotification', {
@@ -280,6 +314,7 @@ class NotificationService {
     required int lowCount,
     int totalFiles = 0,
   }) async {
+    if (!await _canDeliverNotifications()) return;
     try {
       await _channel.invokeMethod<bool>('showScanCompleteNotification', {
         'totalApps': totalApps,
@@ -294,6 +329,7 @@ class NotificationService {
   }
 
   Future<void> scheduleBackgroundScan({int intervalHours = 12}) async {
+    if (!await _canDeliverNotifications()) return;
     try {
       await _channel.invokeMethod<bool>('scheduleBackgroundScan', {
         'intervalHours': intervalHours,
@@ -312,6 +348,7 @@ class NotificationService {
   }
 
   Future<void> runOneTimeBackgroundScanNow() async {
+    if (!await _canDeliverNotifications()) return;
     try {
       await _channel.invokeMethod<bool>('runOneTimeBackgroundScanNow');
     } on MissingPluginException {

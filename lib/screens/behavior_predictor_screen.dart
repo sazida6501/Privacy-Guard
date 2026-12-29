@@ -282,7 +282,7 @@ class _BehaviorPredictorScreenState extends State<BehaviorPredictorScreen> {
                                 controller: _urlController,
                                 decoration: const InputDecoration(
                                   labelText: 'Server URL',
-                                  hintText: 'http://10.0.2.2:5000',
+                                  hintText: 'https://privacy-guard-dybk.onrender.com',
                                   isDense: true,
                                 ),
                               ),

@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import '../services/dynamic_island_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/section_header.dart';
 import '../widgets/status_badge.dart';
@@ -184,14 +183,6 @@ class _PrivacyTipsScreenState extends State<PrivacyTipsScreen> {
                   selected: category == _selectedCategory,
                   onSelected: (_) {
                     setState(() => _selectedCategory = category);
-                    final count = category == 'All'
-                        ? _tips.length
-                        : _tips.where((t) => t.category == category).length;
-                    DynamicIslandController.instance.showCompleted(
-                      title: 'Tip Filter: $category',
-                      subtitle: '$count security guides available',
-                      icon: Icons.lightbulb_outline_rounded,
-                    );
                   },
                 ),
               );

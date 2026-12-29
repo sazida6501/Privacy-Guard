@@ -109,7 +109,7 @@ class PrivacyScanForegroundService : Service() {
                             notification,
                         )
                     }
-                } else {
+                } else if (NotificationHelper.canPostNotifications(this)) {
                     val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                     manager.notify(NotificationHelper.FOREGROUND_NOTIFICATION_ID, notification)
                 }

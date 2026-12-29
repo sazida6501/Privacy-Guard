@@ -10,12 +10,12 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private val channelName = "com.privacyguard.app/privacy_audit"
     private val notificationChannelName = "com.privacyguard.app/notifications"
     private val executor = Executors.newFixedThreadPool(4)
@@ -182,7 +182,6 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        NotificationHelper.ensureChannels(applicationContext)
         initialNotificationAction = extractNotificationAction(intent)
 
         notificationChannel = MethodChannel(
@@ -192,12 +191,16 @@ class MainActivity : FlutterActivity() {
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getNotificationPermissionStatus" -> {
-                        result.success(currentNotificationPermissionStatus())
+                        val status = currentNotificationPermissionStatus()
+                        android.util.Log.d("PrivacyGuardNotif", "getNotificationPermissionStatus -> $status (sdk=${Build.VERSION.SDK_INT})")
+                        result.success(status)
                     }
 
                     "requestNotificationPermission" -> {
+                        val before = currentNotificationPermissionStatus()
+                        android.util.Log.d("PrivacyGuardNotif", "requestNotificationPermission before -> $before (sdk=${Build.VERSION.SDK_INT})")
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                            result.success(currentNotificationPermissionStatus())
+                            result.success(before)
                         } else if (ContextCompat.checkSelfPermission(
                                 this,
                                 Manifest.permission.POST_NOTIFICATIONS,
@@ -229,6 +232,10 @@ class MainActivity : FlutterActivity() {
                     }
 
                     "startForegroundScan" -> {
+                        if (!NotificationHelper.canPostNotifications(applicationContext)) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
                         val title = call.argument<String>("title") ?: "Privacy Guard Scan"
                         val body = call.argument<String>("body") ?: "Inspecting installed apps..."
                         val max = call.argument<Int>("max") ?: 0
@@ -237,6 +244,10 @@ class MainActivity : FlutterActivity() {
                     }
 
                     "updateForegroundScan" -> {
+                        if (!NotificationHelper.canPostNotifications(applicationContext)) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
                         val title = call.argument<String>("title") ?: "Privacy Guard Scan"
                         val body = call.argument<String>("body") ?: "Inspecting installed apps..."
                         val progress = call.argument<Int>("progress") ?: 0
@@ -308,6 +319,10 @@ class MainActivity : FlutterActivity() {
                     }
 
                     "scheduleBackgroundScan" -> {
+                        if (!NotificationHelper.canPostNotifications(applicationContext)) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
                         val hours = (call.argument<Int>("intervalHours") ?: 12).toLong()
                         PrivacyBackgroundScanWorker.schedulePeriodic(applicationContext, hours)
                         result.success(true)
@@ -383,7 +398,9 @@ class MainActivity : FlutterActivity() {
         if (requestCode == REQ_NOTIFICATION_PERM) {
             val pending = pendingNotificationPermResult ?: return
             pendingNotificationPermResult = null
-            pending.success(currentNotificationPermissionStatus())
+            val after = currentNotificationPermissionStatus()
+            android.util.Log.d("PrivacyGuardNotif", "requestNotificationPermission after -> $after")
+            pending.success(after)
             return
         }
         if (requestCode != REQ_STORAGE_PERM) return

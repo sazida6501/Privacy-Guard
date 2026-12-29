@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import '../services/dynamic_island_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/permission_item_card.dart';
 import '../widgets/section_header.dart';
@@ -226,11 +225,6 @@ class _AppPermissionsScreenState extends State<AppPermissionsScreen> {
                   selected: selected,
                   onSelected: (_) {
                     setState(() => _selectedCategory = category);
-                    DynamicIslandController.instance.setIdleContext(
-                      title: 'Audit: $category',
-                      subtitle: 'Permission watchlist filter',
-                      icon: Icons.admin_panel_settings_outlined,
-                    );
                   },
                 ),
               );
@@ -254,13 +248,6 @@ class _AppPermissionsScreenState extends State<AppPermissionsScreen> {
             isMonitored: item.isMonitored,
             onToggle: (value) {
               setState(() => item.isMonitored = value);
-              final updatedCount =
-                  _permissions.where((p) => p.isMonitored).length;
-              DynamicIslandController.instance.showCompleted(
-                title: '${item.title} ${value ? 'Monitored' : 'Paused'}',
-                subtitle: '$updatedCount of ${_permissions.length} watched',
-                icon: item.icon,
-              );
             },
           ),
           const SizedBox(height: 12),

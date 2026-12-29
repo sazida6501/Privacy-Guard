@@ -406,7 +406,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Your Privacy.\nYour Control.'), findsOneWidget);
+    expect(find.text('Welcome Back'), findsOneWidget);
     expect(find.text('Privacy Overview'), findsNothing);
 
     await tester.ensureVisible(find.text('Sign In'));
@@ -862,64 +862,66 @@ void main() {
       ),
     );
 
-    // Startup animation shows Privacy Guard Active in compact mode
+    // Hidden initially on app startup and idle dashboard
     await tester.pump();
     expect(find.byType(DynamicIslandOverlay), findsOneWidget);
-    expect(find.text('Privacy Guard Active'), findsOneWidget);
-    expect(island.isExpanded, isFalse);
+    expect(island.isVisible, isFalse);
+    expect(find.text('Privacy Guard Active'), findsNothing);
+    expect(find.text('Shield Active'), findsNothing);
 
-    // Transitions to compact idle state
-    await tester.pump(const Duration(milliseconds: 2400));
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.byType(DynamicIslandOverlay),
-        matching: find.text('Shield Active'),
-      ),
-      findsOneWidget,
-    );
-    expect(island.isExpanded, isFalse);
-
-    // Tap expands and collapses
-    final pillFinder = find.descendant(
-      of: find.byType(DynamicIslandOverlay),
-      matching: find.byType(GestureDetector),
-    );
-    await tester.tap(pillFinder);
-    await tester.pumpAndSettle();
-    expect(island.isExpanded, isTrue);
-
-    await tester.tap(pillFinder);
-    await tester.pumpAndSettle();
-    expect(island.isExpanded, isFalse);
-
-    // Live activity auto-expands on active scan and completion auto-resets
+    // Appears smoothly when an active scan starts
     island.updateActivity(
       title: 'Scanning Sample Maps',
       subtitle: '1 of 22',
       progress: 0.5,
     );
     await tester.pumpAndSettle();
+    expect(island.isVisible, isTrue);
     expect(island.isExpanded, isTrue);
     expect(find.text('Scanning Sample Maps'), findsOneWidget);
     expect(find.text('50%'), findsOneWidget);
 
+    // Tap collapses and expands while scan is active
+    final pillFinder = find.descendant(
+      of: find.byType(DynamicIslandOverlay),
+      matching: find.byType(GestureDetector),
+    );
+    await tester.tap(pillFinder);
+    await tester.pumpAndSettle();
+    expect(island.isExpanded, isFalse);
+
+    await tester.tap(pillFinder);
+    await tester.pumpAndSettle();
+    expect(island.isExpanded, isTrue);
+
+    // Hides immediately on completion, error, or cancellation
     island.showCompleted(
       title: 'App Scan Complete',
       subtitle: '22 apps · 1H · 2M · 19L',
-      duration: const Duration(milliseconds: 500),
     );
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('App Scan Complete'), findsWidgets);
-
-    await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
+    expect(island.isVisible, isFalse);
+    expect(find.text('App Scan Complete'), findsNothing);
+
+    island.updateActivity(title: 'Scanning Docs', subtitle: '1 of 3');
+    await tester.pumpAndSettle();
+    expect(island.isVisible, isTrue);
+    island.showError(title: 'Scan Failed', subtitle: 'Error');
+    await tester.pumpAndSettle();
+    expect(island.isVisible, isFalse);
+
+    island.updateActivity(title: 'Scanning Apps', subtitle: '1 of 5');
+    await tester.pumpAndSettle();
+    expect(island.isVisible, isTrue);
+    island.returnToIdle();
+    await tester.pumpAndSettle();
+    expect(island.isVisible, isFalse);
     expect(
       find.descendant(
         of: find.byType(DynamicIslandOverlay),
         matching: find.text('Shield Active'),
       ),
-      findsOneWidget,
+      findsNothing,
     );
   });
 
@@ -1108,7 +1110,16 @@ void _registerNotificationTests() {
       findings: [],
     );
 
-    // First alert fires; second alert for same finding is deduplicated.
+    // Must not send notifications while permission is not granted.
+    expect(await service.notifyAppRisk(highRiskApp), isFalse);
+    expect(
+      recorded.where((c) => c.method == 'showRiskNotification').length,
+      0,
+    );
+
+    // Once granted, first alert fires; second alert for same finding is deduplicated.
+    service.resetSessionDeduplication();
+    permissionState = 'granted';
     expect(await service.notifyAppRisk(highRiskApp), isTrue);
     expect(await service.notifyAppRisk(highRiskApp), isFalse);
 

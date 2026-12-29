@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../services/auth_service.dart';
+import '../../services/biometric_auth_service.dart';
 import '../../theme/app_theme.dart';
 import 'create_account_screen.dart';
 import 'forgot_password_screen.dart';
@@ -42,6 +43,8 @@ class _SignInScreenState extends State<SignInScreen> {
         email: _emailController.text,
         password: _passwordController.text,
       );
+      BiometricAuthService.instance
+          .markInteractiveLoginSuccess(isEmailPassword: true);
       if (mounted) {
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
@@ -66,6 +69,8 @@ class _SignInScreenState extends State<SignInScreen> {
 
     try {
       await widget.authService.signInWithGoogle();
+      BiometricAuthService.instance
+          .markInteractiveLoginSuccess(isEmailPassword: false);
       if (mounted) {
         Navigator.of(context).popUntil((route) => route.isFirst);
       }

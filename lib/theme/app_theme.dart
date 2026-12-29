@@ -2,15 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 /// Cybersecurity color tokens for Privacy Guard across Dark and Light themes.
 abstract final class AppColors {
-  // Dark palette (Navy Blue, Deep Blue, Cyan & Subtle Purple)
-  static const Color darkBackground = Color(0xFF060E1F);
-  static const Color darkSurface = Color(0xFF0B1730);
-  static const Color darkSurfaceElevated = Color(0xFF102347);
-  static const Color darkSurfaceHighlight = Color(0xFF17315E);
-  static const Color darkOutline = Color(0xFF1E355E);
+  // Dark palette (Liquid Glass: Deep Charcoal, Smoky Grey, Muted Navy & Lavender)
+  static const Color darkBackground = Color(0xFF070A12);
+  static const Color darkSurface = Color(0xFF121828);
+  static const Color darkSurfaceElevated = Color(0xFF192238);
+  static const Color darkSurfaceHighlight = Color(0xFF222D4A);
+  static const Color darkOutline = Color(0x33FFFFFF);
   static const Color darkTextPrimary = Color(0xFFF8FAFC);
   static const Color darkTextSecondary = Color(0xFFCBD5E1);
-  static const Color darkTextMuted = Color(0xFF7C90B0);
+  static const Color darkTextMuted = Color(0xFF8C9BB5);
 
   // Light palette (Crisp Ice Slate, Navy Blue, Electric Blue & Cyan)
   static const Color lightBackground = Color(0xFFF2F6FC);

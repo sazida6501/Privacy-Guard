@@ -64,6 +64,8 @@ __pycache__/
 *.jks
 *.keystore
 key.properties
+android/local.properties
+firestore-debug.log
 firestore_tests/node_modules/
 
 # Keep trained ML artifacts & metrics tracked for Render deployment

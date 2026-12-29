@@ -27,6 +27,7 @@ class DynamicIslandOverlay extends StatelessWidget {
           child: ListenableBuilder(
             listenable: controller,
             builder: (context, _) {
+              final visible = controller.isVisible;
               final screenWidth = MediaQuery.sizeOf(context).width;
               final expanded = controller.isExpanded;
               final maxWidth = math.max(
@@ -41,65 +42,93 @@ class DynamicIslandOverlay extends StatelessWidget {
               final isActive = controller.mode == DynamicIslandMode.active;
               final isStartup = controller.mode == DynamicIslandMode.startup;
 
-              return Material(
-                type: MaterialType.transparency,
-                child: Semantics(
-                  button: true,
-                  label: 'Privacy Guard status pill: ${controller.title}',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: controller.toggleExpanded,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 280),
-                      curve: Curves.easeOutCubic,
-                      constraints: BoxConstraints(
-                        minWidth: expanded ? math.min(280.0, maxWidth) : 148.0,
-                        maxWidth: maxWidth,
-                      ),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: expanded ? 14 : 10,
-                        vertical: expanded ? 10 : 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black,
-                        borderRadius: BorderRadius.circular(expanded ? 24 : 999),
-                        border: Border.all(
-                          color: accent.withValues(
-                            alpha: isActive || isStartup ? 0.90 : 0.72,
-                          ),
-                          width: isActive ? 1.5 : 1.2,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: accent.withValues(
-                              alpha: isActive || isStartup ? 0.34 : 0.22,
-                            ),
-                            blurRadius: expanded ? 20 : 14,
-                            offset: const Offset(0, 4),
-                          ),
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.65),
-                            blurRadius: 12,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: AnimatedSize(
-                        duration: const Duration(milliseconds: 260),
-                        curve: Curves.easeOutCubic,
+              return IgnorePointer(
+                ignoring: !visible,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 260),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) {
+                    return FadeTransition(
+                      opacity: animation,
+                      child: ScaleTransition(
+                        scale: Tween<double>(begin: 0.9, end: 1.0)
+                            .animate(animation),
                         alignment: Alignment.topCenter,
-                        child: expanded
-                            ? _ExpandedIslandContent(
-                                controller: controller,
-                                accent: accent,
-                              )
-                            : _CompactIslandContent(
-                                controller: controller,
-                                accent: accent,
-                              ),
+                        child: child,
                       ),
-                    ),
-                  ),
+                    );
+                  },
+                  child: !visible
+                      ? const SizedBox.shrink(key: ValueKey('island-hidden'))
+                      : Material(
+                          key: const ValueKey('island-visible'),
+                          type: MaterialType.transparency,
+                          child: Semantics(
+                            button: true,
+                            label:
+                                'Privacy Guard status pill: ${controller.title}',
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: controller.toggleExpanded,
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 280),
+                                curve: Curves.easeOutCubic,
+                                constraints: BoxConstraints(
+                                  minWidth: expanded
+                                      ? math.min(280.0, maxWidth)
+                                      : 148.0,
+                                  maxWidth: maxWidth,
+                                ),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: expanded ? 14 : 10,
+                                  vertical: expanded ? 10 : 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black,
+                                  borderRadius: BorderRadius.circular(
+                                    expanded ? 24 : 999,
+                                  ),
+                                  border: Border.all(
+                                    color: accent.withValues(
+                                      alpha: isActive || isStartup ? 0.90 : 0.72,
+                                    ),
+                                    width: isActive ? 1.5 : 1.2,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: accent.withValues(
+                                        alpha:
+                                            isActive || isStartup ? 0.34 : 0.22,
+                                      ),
+                                      blurRadius: expanded ? 20 : 14,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.65),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ],
+                                ),
+                                child: AnimatedSize(
+                                  duration: const Duration(milliseconds: 260),
+                                  curve: Curves.easeOutCubic,
+                                  alignment: Alignment.topCenter,
+                                  child: expanded
+                                      ? _ExpandedIslandContent(
+                                          controller: controller,
+                                          accent: accent,
+                                        )
+                                      : _CompactIslandContent(
+                                          controller: controller,
+                                          accent: accent,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                 ),
               );
             },

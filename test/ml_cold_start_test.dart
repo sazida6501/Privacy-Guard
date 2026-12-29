@@ -144,4 +144,30 @@ void main() {
 
     expect(find.text('Connected'), findsOneWidget);
   });
+
+  test('loadSavedBaseUrl migrates legacy 10.0.2.2 URL and preserves custom URL',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'privacy_guard_ml_backend_url': 'http://10.0.2.2:5000',
+    });
+    final service = MlPredictionService(client: MockClient((_) async {
+      return http.Response('{}', 200);
+    }));
+    await service.loadSavedBaseUrl();
+    expect(service.baseUrl, 'https://privacy-guard-dybk.onrender.com');
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getString('privacy_guard_ml_backend_url'),
+      'https://privacy-guard-dybk.onrender.com',
+    );
+
+    SharedPreferences.setMockInitialValues({
+      'privacy_guard_ml_backend_url': 'https://custom-ml.example.com',
+    });
+    final customService = MlPredictionService(client: MockClient((_) async {
+      return http.Response('{}', 200);
+    }));
+    await customService.loadSavedBaseUrl();
+    expect(customService.baseUrl, 'https://custom-ml.example.com');
+  });
 }

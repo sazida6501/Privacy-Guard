@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../services/auth_service.dart';
-import '../services/dynamic_island_controller.dart';
+import '../services/biometric_auth_service.dart';
 import '../services/notification_service.dart';
 import '../services/theme_controller.dart';
 import '../theme/app_theme.dart';
@@ -43,16 +43,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final svc = NotificationService.instance;
     final status = await svc.getPermissionStatus();
     final bgEnabled = await svc.isBackgroundScanEnabled();
+    final uid = widget.authService.currentUser?.uid ?? '';
+    final bioEnabled =
+        await BiometricAuthService.instance.isBiometricEnabled(uid);
     if (!mounted) return;
     setState(() {
       _notificationStatus = status;
       _backgroundMonitoring = bgEnabled;
+      _biometricLock = bioEnabled;
     });
   }
 
   Future<void> _handleSignOut() async {
     setState(() => _isSigningOut = true);
     try {
+      BiometricAuthService.instance.resetSessionUnlock();
       await widget.authService.signOut();
       if (mounted) {
         Navigator.of(context).popUntil((route) => route.isFirst);
@@ -207,13 +212,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         selected: {currentMode},
                         onSelectionChanged: (selection) {
                           if (selection.isNotEmpty) {
-                            final mode = selection.first;
-                            widget.themeController.setThemeMode(mode);
-                            DynamicIslandController.instance.showCompleted(
-                              title: 'Theme Saved',
-                              subtitle: 'Switched to ${mode.name} mode',
-                              icon: Icons.palette_outlined,
-                            );
+                            widget.themeController.setThemeMode(selection.first);
                           }
                         },
                       ),
@@ -255,12 +254,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 onChanged: (value) {
                   setState(() => _permissionAlerts = value);
-                  DynamicIslandController.instance.showCompleted(
-                    title: 'Preference Saved',
-                    subtitle:
-                        'Permission alerts ${value ? 'enabled' : 'disabled'}',
-                    icon: Icons.notifications_active_outlined,
-                  );
                 },
               ),
               Divider(height: 1, color: context.colors.outline),
@@ -284,12 +277,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 onChanged: (value) {
                   setState(() => _autoTipsDigest = value);
-                  DynamicIslandController.instance.showCompleted(
-                    title: 'Preference Saved',
-                    subtitle:
-                        'Weekly tips ${value ? 'enabled' : 'disabled'}',
-                    icon: Icons.tips_and_updates_outlined,
-                  );
                 },
               ),
               Divider(height: 1, color: context.colors.outline),
@@ -315,18 +302,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   setState(() => _backgroundMonitoring = value);
                   if (value) {
                     await NotificationService.instance
-                        .ensurePermissionWithRationale(context);
+                        .ensurePermissionWithRationale(
+                      context,
+                      fromSettings: true,
+                    );
                     await NotificationService.instance.scheduleBackgroundScan();
                   } else {
                     await NotificationService.instance.cancelBackgroundScan();
                   }
-                  DynamicIslandController.instance.showCompleted(
-                    title: 'Background Checks',
-                    subtitle: value
-                        ? 'WorkManager scheduled (12h)'
-                        : 'Periodic checks paused',
-                    icon: Icons.schedule_outlined,
-                  );
                 },
               ),
               Divider(height: 1, color: context.colors.outline),
@@ -359,7 +342,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         .openNotificationSettings();
                   } else {
                     final updated = await NotificationService.instance
-                        .ensurePermissionWithRationale(context);
+                        .ensurePermissionWithRationale(
+                      context,
+                      fromSettings: true,
+                    );
                     if (mounted) {
                       setState(() => _notificationStatus = updated);
                     }
@@ -398,8 +384,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'Require fingerprint or face unlock on launch',
                   style: TextStyle(color: context.textSecondary, fontSize: 13),
                 ),
-                onChanged: (value) {
-                  setState(() => _biometricLock = value);
+                onChanged: (value) async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final uid = widget.authService.currentUser?.uid ?? '';
+                  if (uid.isEmpty) {
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Sign in with a verified account to configure biometric login.',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+                  final bio = BiometricAuthService.instance;
+                  if (!value) {
+                    await bio.setBiometricEnabled(uid, false);
+                    if (!mounted) return;
+                    setState(() => _biometricLock = false);
+                    return;
+                  }
+
+                  final outcome = await bio.authenticate(
+                    reason: 'Authenticate to enable Biometric Login',
+                  );
+                  if (!mounted) return;
+                  if (outcome == BiometricAuthOutcome.authenticated) {
+                    await bio.setBiometricEnabled(uid, true);
+                    if (!mounted) return;
+                    setState(() => _biometricLock = true);
+                  } else {
+                    final message = switch (outcome) {
+                      BiometricAuthOutcome.notSupported =>
+                        'Biometric authentication is not supported on this device.',
+                      BiometricAuthOutcome.notEnrolled =>
+                        'No fingerprint or face is enrolled in Android Settings.',
+                      _ =>
+                        'Biometric authentication failed or was canceled.',
+                    };
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(message)),
+                    );
+                  }
                 },
               ),
               Divider(height: 1, color: context.colors.outline),

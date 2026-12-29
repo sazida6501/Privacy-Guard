@@ -36,6 +36,7 @@ class DynamicIslandController extends ChangeNotifier {
 
   DynamicIslandMode get mode => _mode;
   bool get isExpanded => _isExpanded;
+  bool get isVisible => _mode == DynamicIslandMode.active;
   String get title => _title;
   String get subtitle => _subtitle;
   double? get progress => _progress;
@@ -119,7 +120,7 @@ class DynamicIslandController extends ChangeNotifier {
   }
 
   /// Shows a brief completion state (e.g., scan summary or settings saved)
-  /// before transitioning smoothly back to compact idle mode.
+  /// and hides the Dynamic Island immediately for scan completion.
   void showCompleted({
     required String title,
     String? subtitle,
@@ -128,39 +129,16 @@ class DynamicIslandController extends ChangeNotifier {
     Duration duration = const Duration(seconds: 4),
     bool expand = false,
   }) {
-    _cancelTimer();
-    _mode = DynamicIslandMode.completed;
-    if (expand) {
-      _isExpanded = true;
-    }
-    _title = title;
-    _subtitle = subtitle ?? 'Completed';
-    _progress = null;
-    _iconBytes = null;
-    _iconData = icon;
-    _accentColor = accentColor;
-    notifyListeners();
-
-    _autoResetTimer = Timer(duration, returnToIdle);
+    returnToIdle();
   }
 
-  /// Shows a brief error/warning state before returning to compact idle mode.
+  /// Hides the Dynamic Island immediately on scan error or interruption.
   void showError({
     required String title,
     String? subtitle,
     Duration duration = const Duration(seconds: 4),
   }) {
-    _cancelTimer();
-    _mode = DynamicIslandMode.error;
-    _title = title;
-    _subtitle = subtitle ?? 'Action interrupted';
-    _progress = null;
-    _iconBytes = null;
-    _iconData = Icons.error_outline_rounded;
-    _accentColor = const Color(0xFFEF4444);
-    notifyListeners();
-
-    _autoResetTimer = Timer(duration, returnToIdle);
+    returnToIdle();
   }
 
   /// Returns to compact idle mode.

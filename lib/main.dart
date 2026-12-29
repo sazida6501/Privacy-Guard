@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'firebase_options.dart';
 import 'screens/app_permissions_screen.dart';
+import 'screens/auth/biometric_lock_screen.dart';
+import 'screens/auth/terms_acceptance_screen.dart';
 import 'screens/auth/verify_email_screen.dart';
 import 'screens/auth/welcome_screen.dart';
 import 'screens/behavior_predictor_screen.dart';
@@ -10,15 +13,18 @@ import 'screens/privacy_tips_screen.dart';
 import 'screens/security_scan_screen.dart';
 import 'screens/settings_screen.dart';
 import 'services/auth_service.dart';
+import 'services/biometric_auth_service.dart';
 import 'services/document_scan_service.dart';
 import 'services/dynamic_island_controller.dart';
 import 'services/ml_prediction_service.dart';
 import 'services/notification_service.dart';
 import 'services/privacy_scan_service.dart';
+import 'services/terms_service.dart';
 import 'services/theme_controller.dart';
 import 'theme/app_theme.dart';
 import 'widgets/dynamic_island.dart';
 import 'widgets/feature_tile_card.dart';
+import 'widgets/glass_card.dart';
 import 'widgets/privacy_status_card.dart';
 import 'widgets/section_header.dart';
 import 'widgets/status_badge.dart';
@@ -58,11 +64,13 @@ class _PrivacyGuardAppState extends State<PrivacyGuardApp> {
   AuthService? _authService;
   String? _initError;
   bool _isInitializing = false;
+  late bool _splashCompleted;
 
   @override
   void initState() {
     super.initState();
-    _island.triggerStartup();
+    _splashCompleted =
+        widget.authService != null || widget.homeOverride != null;
     if (widget.authService != null) {
       _authService = widget.authService;
     } else {
@@ -73,32 +81,43 @@ class _PrivacyGuardAppState extends State<PrivacyGuardApp> {
   Future<void> _initializeAppServices() async {
     if (_isInitializing || _authService != null) return;
     _isInitializing = true;
+    final minSplashFuture = Future<void>.delayed(
+      const Duration(milliseconds: 800),
+    );
     try {
       await widget.themeController.loadThemeMode();
       final auth = await AuthService.initialize(
         options: DefaultFirebaseOptions.currentPlatform,
       );
+      await minSplashFuture;
       if (!mounted) return;
       setState(() {
         _authService = auth;
         _initError = null;
         _isInitializing = false;
+        _splashCompleted = true;
       });
     } catch (e) {
+      await minSplashFuture;
       if (!mounted) return;
       setState(() {
         _initError = 'Startup initialization failed: $e';
         _isInitializing = false;
+        _splashCompleted = true;
       });
     }
   }
 
   Widget _buildHome() {
     if (widget.homeOverride != null) {
-      return widget.homeOverride!;
+      return KeyedSubtree(
+        key: const ValueKey('home-override'),
+        child: widget.homeOverride!,
+      );
     }
     if (_initError != null) {
       return _StartupErrorScreen(
+        key: const ValueKey('startup-error'),
         message: _initError!,
         onRetry: () {
           setState(() => _initError = null);
@@ -107,10 +126,11 @@ class _PrivacyGuardAppState extends State<PrivacyGuardApp> {
       );
     }
     final auth = _authService;
-    if (auth == null) {
-      return const _StartupLoadingScreen();
+    if (auth == null || !_splashCompleted) {
+      return const _StartupLoadingScreen(key: ValueKey('branded-splash'));
     }
     return AuthGate(
+      key: const ValueKey('auth-gate'),
       authService: auth,
       themeController: widget.themeController,
     );
@@ -135,66 +155,114 @@ class _PrivacyGuardAppState extends State<PrivacyGuardApp> {
               ],
             );
           },
-          home: _buildHome(),
+          home: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 350),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: _buildHome(),
+          ),
         );
       },
     );
   }
 }
 
-class _StartupLoadingScreen extends StatelessWidget {
-  const _StartupLoadingScreen();
+class _StartupLoadingScreen extends StatefulWidget {
+  const _StartupLoadingScreen({super.key});
+
+  @override
+  State<_StartupLoadingScreen> createState() => _StartupLoadingScreenState();
+}
+
+class _StartupLoadingScreenState extends State<_StartupLoadingScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _scaleAnim;
+  late final Animation<double> _fadeAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    )..forward();
+
+    _scaleAnim = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.78, end: 1.04)
+            .chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 70,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.04, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 30,
+      ),
+    ]).animate(_controller);
+
+    _fadeAnim = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.0, 0.65, curve: Curves.easeOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final primary = context.colors.primary;
+    final purple = context.purpleAccent;
+
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  height: 76,
-                  width: 76,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: primary.withValues(alpha: 0.14),
-                    border: Border.all(color: primary.withValues(alpha: 0.45)),
-                  ),
-                  child: Icon(
-                    Icons.shield_rounded,
-                    color: primary,
-                    size: 38,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'Privacy Guard',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: context.textPrimary,
+      body: GlassBackground(
+        child: SafeArea(
+          child: Center(
+            child: FadeTransition(
+              opacity: _fadeAnim,
+              child: ScaleTransition(
+                scale: _scaleAnim,
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const PrivacyGuardLogo(size: 100),
+                      const SizedBox(height: 22),
+                      Text(
+                        'Privacy Guard',
+                        style: Theme.of(context)
+                            .textTheme
+                            .headlineSmall
+                            ?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: context.textPrimary,
+                              letterSpacing: -0.3,
+                            ),
                       ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Initializing secure environment...',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: context.textSecondary,
+                      const SizedBox(height: 6),
+                      Text(
+                        'Your Personal Privacy AI',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: context.textSecondary,
+                            ),
                       ),
-                ),
-                const SizedBox(height: 20),
-                SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.6,
-                    color: primary,
+                      const SizedBox(height: 26),
+                      SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: purple,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -205,6 +273,7 @@ class _StartupLoadingScreen extends StatelessWidget {
 
 class _StartupErrorScreen extends StatelessWidget {
   const _StartupErrorScreen({
+    super.key,
     required this.message,
     required this.onRetry,
   });
@@ -265,16 +334,52 @@ class AuthGate extends StatefulWidget {
     super.key,
     required this.authService,
     required this.themeController,
+    this.biometricService,
+    this.termsService,
   });
 
   final AuthService authService;
   final ThemeController themeController;
+  final BiometricAuthService? biometricService;
+  final TermsService? termsService;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
 }
 
 class _AuthGateState extends State<AuthGate> {
+  String? _checkedBiometricUid;
+  Future<bool>? _biometricEnabledFuture;
+
+  BiometricAuthService get _biometrics =>
+      widget.biometricService ?? BiometricAuthService.instance;
+  TermsService get _terms => widget.termsService ?? TermsService.instance;
+
+  Future<bool> _getBiometricEnabledFuture(String uid) {
+    if (_checkedBiometricUid != uid || _biometricEnabledFuture == null) {
+      _checkedBiometricUid = uid;
+      _biometricEnabledFuture = _biometrics.isBiometricEnabled(uid);
+    }
+    return _biometricEnabledFuture!;
+  }
+
+  Widget _buildTermsOrDashboard(User user) {
+    return TermsGate(
+      key: ValueKey('terms-${user.uid}-${_terms.currentVersion}'),
+      uid: user.uid,
+      termsService: _terms,
+      onSignOut: () async {
+        _biometrics.resetSessionUnlock();
+        await widget.authService.signOut();
+      },
+      child: DashboardScreen(
+        themeController: widget.themeController,
+        authService: widget.authService,
+        biometricService: _biometrics,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!widget.authService.isFirebaseConfigured) {
@@ -292,6 +397,8 @@ class _AuthGateState extends State<AuthGate> {
 
         final user = snapshot.data;
         if (user == null) {
+          _checkedBiometricUid = null;
+          _biometricEnabledFuture = null;
           return WelcomeScreen(authService: widget.authService);
         }
 
@@ -303,9 +410,150 @@ class _AuthGateState extends State<AuthGate> {
           );
         }
 
-        return DashboardScreen(
-          themeController: widget.themeController,
-          authService: widget.authService,
+        if (!_biometrics.isUnlockedThisLaunch) {
+          return FutureBuilder<bool>(
+            future: _getBiometricEnabledFuture(user.uid),
+            builder: (context, bioSnap) {
+              if (bioSnap.connectionState == ConnectionState.waiting) {
+                return const Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
+                );
+              }
+              if (bioSnap.data == true) {
+                return BiometricLockScreen(
+                  email: user.email ?? '',
+                  biometricService: _biometrics,
+                  onUnlocked: () => setState(() {}),
+                  onUseEmailPassword: () async {
+                    _biometrics.resetSessionUnlock();
+                    await widget.authService.signOut();
+                  },
+                );
+              }
+              return _buildTermsOrDashboard(user);
+            },
+          );
+        }
+
+        return _buildTermsOrDashboard(user);
+      },
+    );
+  }
+}
+
+/// Verifies versioned Terms & Conditions acceptance in Firestore before
+/// allowing access to the authenticated Dashboard.
+class TermsGate extends StatefulWidget {
+  const TermsGate({
+    super.key,
+    required this.uid,
+    required this.termsService,
+    required this.onSignOut,
+    required this.child,
+  });
+
+  final String uid;
+  final TermsService termsService;
+  final Future<void> Function() onSignOut;
+  final Widget child;
+
+  @override
+  State<TermsGate> createState() => _TermsGateState();
+}
+
+class _TermsGateState extends State<TermsGate> {
+  late Future<bool> _acceptanceFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _acceptanceFuture =
+        widget.termsService.hasAcceptedCurrentTerms(widget.uid);
+  }
+
+  void _retryCheck() {
+    setState(() {
+      _acceptanceFuture =
+          widget.termsService.hasAcceptedCurrentTerms(widget.uid);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _acceptanceFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (snapshot.hasError) {
+          final errorMsg = snapshot.error is TermsFailure
+              ? (snapshot.error as TermsFailure).message
+              : 'Unable to verify Terms & Conditions acceptance.';
+          return Scaffold(
+            body: SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.cloud_off_rounded,
+                        color: context.warningColor,
+                        size: 44,
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Verification Required',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: context.textPrimary,
+                            ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        errorMsg,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: context.textSecondary,
+                            ),
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton.icon(
+                        onPressed: _retryCheck,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Retry'),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: widget.onSignOut,
+                        child: const Text('Sign Out'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        if (snapshot.data == true) {
+          return widget.child;
+        }
+
+        return TermsAcceptanceScreen(
+          uid: widget.uid,
+          termsService: widget.termsService,
+          onAccepted: () {
+            setState(() {
+              _acceptanceFuture = Future<bool>.value(true);
+            });
+          },
+          onSignOut: widget.onSignOut,
         );
       },
     );
@@ -322,6 +570,7 @@ class DashboardScreen extends StatefulWidget {
     this.documentScanService,
     this.predictionService,
     this.notificationService,
+    this.biometricService,
   });
 
   final ThemeController themeController;
@@ -330,6 +579,7 @@ class DashboardScreen extends StatefulWidget {
   final DocumentScanService? documentScanService;
   final MlPredictionService? predictionService;
   final NotificationService? notificationService;
+  final BiometricAuthService? biometricService;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -341,6 +591,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   NotificationService get _notifications =>
       widget.notificationService ?? NotificationService.instance;
+  BiometricAuthService get _biometrics =>
+      widget.biometricService ?? BiometricAuthService.instance;
 
   @override
   void initState() {
@@ -357,7 +609,106 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (initial != null && mounted) {
         await _handleNotificationTap(initial);
       }
+      final currentUser = widget.authService.currentUser;
+      if (mounted &&
+          currentUser != null &&
+          _biometrics.hasRecentInteractiveEmailLogin) {
+        await _maybeOfferBiometricEnrollment(currentUser.uid);
+      }
+      if (mounted) {
+        await _notifications.ensurePermissionWithRationale(context);
+      }
     });
+  }
+
+  Future<void> _maybeOfferBiometricEnrollment(String uid) async {
+    _biometrics.clearInteractiveEmailLoginFlag();
+    if (await _biometrics.hasPromptedEnrollment(uid) ||
+        await _biometrics.isBiometricEnabled(uid)) {
+      return;
+    }
+    await _biometrics.markEnrollmentPrompted(uid);
+    if (!mounted) return;
+
+    final shouldEnable = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Enable Biometric Login?'),
+        content: const Text(
+          'Use your fingerprint or face unlock to access Privacy Guard on future launches. Your password and biometric data are never stored.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Not Now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Enable'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldEnable != true || !mounted) return;
+
+    final outcome = await _biometrics.authenticate(
+      reason: 'Confirm your fingerprint or face to enable Biometric Login',
+    );
+    if (!mounted) return;
+
+    switch (outcome) {
+      case BiometricAuthOutcome.authenticated:
+        await _biometrics.setBiometricEnabled(uid, true);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Biometric login enabled for future launches.'),
+            ),
+          );
+        }
+      case BiometricAuthOutcome.notSupported:
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Biometrics Not Supported'),
+            content: const Text(
+              'This device does not support biometric authentication. You can continue signing in with email and password.',
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      case BiometricAuthOutcome.notEnrolled:
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('No Biometrics Enrolled'),
+            content: const Text(
+              'No fingerprint or face unlock is enrolled in Android Settings. You can enroll one in device settings and enable Biometric Login later in Settings.',
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      case BiometricAuthOutcome.failedOrCanceled:
+      case BiometricAuthOutcome.error:
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Biometric verification was not completed. Biometric login remains disabled.',
+            ),
+          ),
+        );
+    }
   }
 
   @override
@@ -420,39 +771,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _selectTab(int index) {
     if (_currentIndex == index) return;
     setState(() => _currentIndex = index);
-    final island = DynamicIslandController.instance;
-    switch (index) {
-      case 0:
-        island.setIdleContext(
-          title: 'Shield Active',
-          subtitle: 'Device protection ready',
-          icon: Icons.shield_outlined,
-        );
-      case 1:
-        island.setIdleContext(
-          title: 'Permission Audit',
-          subtitle: 'Review sensitive permissions',
-          icon: Icons.admin_panel_settings_outlined,
-        );
-      case 2:
-        island.setIdleContext(
-          title: 'Cyber Device Lab',
-          subtitle: 'Ready for local device audit',
-          icon: Icons.radar_rounded,
-        );
-      case 3:
-        island.setIdleContext(
-          title: 'Privacy Tips',
-          subtitle: 'Explore security best practices',
-          icon: Icons.lightbulb_outline_rounded,
-        );
-      case 4:
-        island.setIdleContext(
-          title: 'Settings',
-          subtitle: 'Preferences & account',
-          icon: Icons.tune_rounded,
-        );
-    }
   }
 
   @override
@@ -531,26 +849,50 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: SafeArea(
-        bottom: false,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: IndexedStack(
-              index: _currentIndex,
-              children: pages,
+      body: GlassBackground(
+        child: SafeArea(
+          bottom: false,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey<int>(_currentIndex),
+                tween: Tween(begin: 0.0, end: 1.0),
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                builder: (context, t, child) {
+                  return Opacity(
+                    opacity: 0.72 + (0.28 * t),
+                    child: Transform.translate(
+                      offset: Offset(0, 6 * (1 - t)),
+                      child: child,
+                    ),
+                  );
+                },
+                child: IndexedStack(
+                  index: _currentIndex,
+                  children: pages,
+                ),
+              ),
             ),
           ),
         ),
       ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: context.colors.outline, width: 1),
-          ),
-        ),
-        child: NavigationBar(
+      bottomNavigationBar: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Container(
+            decoration: BoxDecoration(
+              color: context.isDark
+                  ? Colors.black.withValues(alpha: 0.35)
+                  : Colors.white.withValues(alpha: 0.75),
+              border: Border(
+                top: BorderSide(color: context.colors.outline, width: 1),
+              ),
+            ),
+            child: NavigationBar(
+              backgroundColor: Colors.transparent,
           selectedIndex: _currentIndex,
           onDestinationSelected: _selectTab,
           animationDuration: const Duration(milliseconds: 350),
@@ -582,6 +924,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               label: 'Settings',
             ),
           ],
+            ),
+          ),
         ),
       ),
     );
@@ -643,9 +987,9 @@ class _DashboardOverview extends StatelessWidget {
               ),
             ),
             StatusBadge(
-              label: 'Shield Active',
+              label: 'Local Audit',
               color: protected,
-              icon: Icons.bolt_rounded,
+              icon: Icons.verified_user_outlined,
             ),
           ],
         ),
@@ -660,6 +1004,52 @@ class _DashboardOverview extends StatelessWidget {
               'Your device protection posture is strong. Review permission watchlists or run a local audit.',
           onReviewTap: () => onNavigateTab(1),
         ),
+        const SizedBox(height: 16),
+
+        // 2x2 Liquid Glass Quick Action Grid matching reference layout
+        Row(
+          children: [
+            Expanded(
+              child: _QuickGlassTile(
+                icon: Icons.verified_user_outlined,
+                accent: primary,
+                label: 'Security Scan',
+                onTap: () => onNavigateTab(2),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _QuickGlassTile(
+                icon: Icons.grid_view_rounded,
+                accent: purple,
+                label: 'App Analysis',
+                onTap: () => onNavigateTab(2),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _QuickGlassTile(
+                icon: Icons.admin_panel_settings_outlined,
+                accent: protected,
+                label: 'Permission Manager',
+                onTap: () => onNavigateTab(1),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _QuickGlassTile(
+                icon: Icons.science_outlined,
+                accent: primary,
+                label: 'Cyber Device Lab',
+                onTap: () => onNavigateTab(2),
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 18),
 
         // Research Predictions Section (ML + SHAP) — visible above Protection Sections
@@ -668,23 +1058,38 @@ class _DashboardOverview extends StatelessWidget {
           subtitle: 'Machine Learning-Based Privacy Protection Analysis',
         ),
         const SizedBox(height: 10),
-        Card(
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => BehaviorPredictorScreen(
-                    predictionService: predictionService,
-                  ),
+        GlassCard(
+          onTap: () {
+            Navigator.of(context).push(
+              PageRouteBuilder<void>(
+                transitionDuration: const Duration(milliseconds: 280),
+                reverseTransitionDuration: const Duration(milliseconds: 220),
+                pageBuilder: (_, _, _) => BehaviorPredictorScreen(
+                  predictionService: predictionService,
                 ),
-              );
-            },
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+                transitionsBuilder: (_, animation, _, child) {
+                  final curved = CurvedAnimation(
+                    parent: animation,
+                    curve: Curves.easeOutCubic,
+                  );
+                  return FadeTransition(
+                    opacity: curved,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0.04, 0),
+                        end: Offset.zero,
+                      ).animate(curved),
+                      child: child,
+                    ),
+                  );
+                },
+              ),
+            );
+          },
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
                   Row(
                     children: [
                       Container(
@@ -754,8 +1159,6 @@ class _DashboardOverview extends StatelessWidget {
                 ],
               ),
             ),
-          ),
-        ),
         const SizedBox(height: 22),
 
         // Quick Action Cards
@@ -919,6 +1322,61 @@ class _DashboardOverview extends StatelessWidget {
               'Set location access to "While Using the App" wherever possible to prevent unnecessary background tracking.',
           readTime: '1 min read',
         ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickGlassTile extends StatelessWidget {
+  const _QuickGlassTile({
+    required this.icon,
+    required this.accent,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color accent;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassCard(
+      onTap: onTap,
+      borderRadius: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            height: 44,
+            width: 44,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: accent.withValues(alpha: 0.35)),
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withValues(alpha: 0.18),
+                  blurRadius: 10,
+                ),
+              ],
+            ),
+            child: Icon(icon, color: accent, size: 22),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: context.textPrimary,
+                ),
+          ),
         ],
       ),
     );
